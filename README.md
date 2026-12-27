@@ -1,112 +1,346 @@
-# capstone_project
-# Capstone Project: Data Audit, Engineering & Customer Support Analytics
+# Airtel Customer Retention Capstone
 
-## Part A: Data Quality Audit & Imputation
+## Project Overview
 
-### A-1. Audit Findings Impacting Churn Modeling
-An initial data quality audit revealed three primary anomalies capable of distorting downstream churn predictions:
-* **Duplicate Subscriber Records:** Identified 30 exact duplicate rows and 20 additional duplicate subscriber keys, which would disproportionately weight certain customers during model training.
-* **Billing Inconsistencies:** Found 90 mismatches between total billed amounts, tenure, and monthly charges, compromising the reliability of customer-spend features.
-* **Missing & Invalid Values:** Detected 60 missing monthly charges, 8 non-positive monthly charges, and 90 missing tenure values. Left untreated, these gaps would skew customer lifetime value (CLV) and lifecycle patterns.
+This project focuses on preparing, validating, and analysing Airtel customer data to support customer retention analysis.
 
-### A-2. Imputation Trade-Off Analysis
-To handle missing or invalid `monthly_charges_inr` values, records were imputed using the median monthly charge grouped by `plan_id` (`plan_median`). In a 200-record validation experiment, this approach significantly outperformed global benchmarks:
-
-| Imputation Method | Mean Absolute Error (MAE) | Error Increase vs. Plan Median |
-| :--- | :--- | :--- |
-| **Plan-Specific Median (`plan_median`)** | **₹50.25** | — |
-| Global Median | ₹187.15 | +₹136.90 / subscriber |
-| Global Mean | ₹194.38 | +₹144.13 / subscriber |
-
-* **Trade-off:** While `plan_median` delivers substantially higher accuracy, a global median remains a practical fallback for newly introduced or niche plans that lack enough observations to compute a reliable group-level median.
+The project uses Python, Pandas, SQLite, and SQL to ingest data, clean datasets, create a relational database, test database constraints, and generate analytical outputs.
 
 ---
 
-## Part B: Data Engineering & Schema Integrity
+# Part A – Data Ingestion, Cleaning and Database Creation
 
-### B-1. Query Engine Selection & Set Operations (`UNION` vs. `UNION ALL`)
-* **Analytical Engine Trade-Off:** For a nightly batch job processing 100 million rows, **DuckDB** is the optimal choice. Its columnar storage and vectorized execution engine handle large-scale aggregations and window functions efficiently. By contrast, **Pandas** risks memory bottlenecks at 100M rows, while **SQLite** is better suited for lightweight transactional lookups than heavy analytical scans. *(Note: Benchmark timings from queries `q07` and `q08` were captured on a small sample and serve only as baseline comparisons rather than production latency estimates.)*
-* **`UNION` vs. `UNION ALL` (`q05`):** Executing `UNION ALL` returned **1,501 records**, whereas `UNION` returned **1,261 distinct records** (removing 240 duplicates). `UNION ALL` should be used when total event volume across datasets must be preserved, while `UNION` is required when deduplicating subscriber IDs.
+## Step 1: Project Setup
 
-### B-2. Database Constraint Verification
-Five negative test cases confirmed that schema constraints actively protect relational integrity:
-1. **`fk_unknown_plan`:** Blocks assigning subscribers to non-existent plans, preserving accurate plan-level reporting.
-2. **`fk_unknown_subscriber`:** Prevents orphaned support tickets tied to invalid subscriber IDs, maintaining complete customer histories.
-3. **`duplicate_subscriber_id`:** Enforces primary-key uniqueness so individual customers cannot generate conflicting records or inflated headcounts.
-4. **`duplicate_subscriber_phone`:** Prevents multiple accounts from sharing a phone number, avoiding ambiguity in customer identification and outreach.
-5. **`not_null_subscriber_name`:** Rejects incomplete subscriber entries lacking identity details.
+Created the project folder and organised the files into separate directories for raw data, cleaned data, and outputs.
+
+The project structure includes:
+
+- `data/` – Source CSV files.
+- `data/clean/` – Cleaned datasets.
+- `outputs/` – Generated reports and analysis outputs.
+- `schema.sql` – SQL database schema.
+- `part_a_ingest.py` – Data ingestion process.
+- `part_a_clean.py` – Data cleaning process.
+- `build_db.py` – SQLite database creation and loading.
+- `test_constraints.py` – Database constraint testing.
+
+## Step 2: Data Ingestion
+
+Implemented the data ingestion process using Python.
+
+The ingestion workflow includes:
+
+- Reading source data.
+- Implementing pagination.
+- Handling retries for unsuccessful requests.
+- Removing duplicate records.
+- Preparing the ingested data for further processing.
+
+## Step 3: Data Cleaning
+
+Used Python and Pandas to clean and prepare the datasets.
+
+The cleaning process included:
+
+- Handling missing values.
+- Identifying and managing invalid values.
+- Preparing subscriber information.
+- Cleaning monthly usage records.
+- Cleaning customer support ticket records.
+- Creating cleaned CSV files in `data/clean/`.
+
+The cleaned datasets include:
+
+- `subscribers.csv`
+- `monthly_usage.csv`
+- `tickets.csv`
+
+## Step 4: Database Schema Creation
+
+Created `schema.sql` to define the relational database structure.
+
+The database contains five tables:
+
+1. `plans`
+2. `subscribers`
+3. `agents`
+4. `tickets`
+5. `monthly_usage`
+
+The schema uses:
+
+- Primary keys.
+- Foreign key relationships.
+- NOT NULL constraints.
+- UNIQUE constraints.
+- Default values.
+- A composite primary key for monthly usage records.
+
+## Step 5: SQLite Database Creation
+
+Created `build_db.py` to build and populate the SQLite database.
+
+The script:
+
+- Reads the SQL schema.
+- Creates the database `care.db`.
+- Loads data into the tables in the required order.
+- Enables foreign key enforcement.
+- Checks foreign key integrity.
+- Generates a database row-count report.
+
+### Database row counts
+
+| Table | Records |
+|---|---:|
+| plans | 8 |
+| subscribers | 2,388 |
+| agents | 30 |
+| tickets | 3,568 |
+| monthly_usage | 14,328 |
+
+The row counts are saved in:
+
+`outputs/db_counts.csv`
+
+## Step 6: Database Constraint Testing
+
+Created `test_constraints.py` to verify database constraints.
+
+The tests cover:
+
+- Foreign key validation for an unknown plan.
+- Foreign key validation for an unknown subscriber in tickets.
+- Duplicate subscriber primary key.
+- Duplicate subscriber phone number.
+- NOT NULL validation for subscriber name.
+- Default values for country and support calls.
+
+The results are saved in:
+
+`outputs/constraint_tests.csv`
 
 ---
 
-## Part C: Statistical Analysis of Customer Support Operations
+# Part B – SQL Analysis
 
-An analysis of **3,492 closed customer-support tickets** evaluated Airtel’s resolution efficiency across metro cities and communication channels.
+## Step 1: Creating SQL Queries
 
-### 1. Overall Resolution Performance
-* **Mean Resolution Time:** 26.07 hours
-* **Median Resolution Time:** 21.90 hours
-* **Standard Deviation:** 16.71 hours
-* **Skewness:** 2.06 (strongly right-skewed)
+Created `queries.sql` containing nine named SQL queries.
 
-**Takeaway:** While half of all tickets are resolved within 21.9 hours, a long right tail of severely delayed tickets pulls the average up to 26.07 hours. Operational teams should monitor tail latency rather than relying solely on overall averages.
+Each query is identified using the required naming convention:
 
-### 2. Outlier Detection
-| Detection Method | Outliers Identified |
-| :--- | :--- |
-| IQR (1.0×) | 254 |
-| IQR (1.5×) | 160 |
-| Z-Score (3.0) | 64 |
-| IQR (3.0×) | 34 |
+`-- name: query_name`
 
-**Takeaway:** Even under the conservative `3.0× IQR` threshold, 34 extreme delays appear. Because these reflect genuine customer pain points (such as complex escalations or workflow bottlenecks), they should be audited for root causes rather than discarded.
+## Step 2: Q01 – Subscriber Filtering
 
-### 3. Sampling Methodology Comparison
-| Sampling Method | Mean Error (Hours) | City Distribution Error (TVD) |
-| :--- | :--- | :--- |
-| **Simple Random** | **0.49** | 0.0632 |
-| **Stratified** | 1.36 | **0.0024** |
-| Convenience | 2.94 | 0.8276 |
+Query name: `q01_filter`
 
-**Takeaway:** Convenience sampling introduces severe geographic bias (TVD = 0.8276) and should be avoided. **Stratified sampling** is recommended for regional comparisons, while **simple random sampling** accurately estimates global averages.
+Filtered subscribers based on:
 
-### 4. Central Limit Theorem (CLT) Validation
-* **Empirical SD of Sample Means:** 2.434 vs. **Theoretical Standard Error:** 2.362 (Ratio: **1.031**)
-* **Skewness Reduction:** Dropped from **2.057** (population) to **0.518** (sample means)
+- City: Delhi or Pune.
+- Monthly charges between ₹600 and ₹900.
+- Names beginning with the letter A.
 
-**Takeaway:** Despite strong right-skewness in raw resolution times, sample means converge toward a symmetric normal distribution, validating parametric inference on sufficiently large random samples.
+Used:
 
-### 5. Hypothesis Testing Summary
-| Hypothesis Test | *p*-value | Decision ($\alpha = 0.05$) | Interpretation |
-| :--- | :--- | :--- | :--- |
-| **T1:** Mean resolution = 24 hrs | $3.44 \times 10^{-13}$ | Reject $H_0$ | Mean resolution (26.07 hrs) significantly exceeds the 24-hr benchmark. |
-| **T2:** Weekday vs. weekend | $0.1799$ | Fail to reject $H_0$ | No statistically significant difference between weekday and weekend resolution times. |
-| **T3:** Agent hours (before vs. after) | $4.20 \times 10^{-5}$ | Reject $H_0$ | Statistically significant reduction in agent hours following intervention. |
-| **T4:** Resolution across 4 cities | $4.96 \times 10^{-8}$ | Reject $H_0$ | Resolution times vary significantly across metro cities. |
-| **T5:** City & channel independence | $1.54 \times 10^{-7}$ | Reject $H_0$ | Support channel preferences depend significantly on customer location. |
+- `IN`
+- `BETWEEN`
+- `LIKE`
+- `ORDER BY`
+- `LIMIT`
+- `OFFSET`
 
-### 6. City-Level Confidence Intervals (95% CI)
-| City | Mean Resolution (Hours) | 95% Confidence Interval |
-| :--- | :--- | :--- |
-| **Bengaluru** | 23.55 | 22.35 – 24.74 hrs |
-| **Mumbai** | 25.83 | 24.57 – 27.10 hrs |
-| **Delhi** | 25.84 | 24.49 – 27.20 hrs |
-| **Hyderabad** | 30.12 | 28.19 – 32.06 hrs |
+The query returns the required 10 records.
 
-**Takeaway:** Hyderabad exhibits the longest average resolution time (30.12 hours), significantly trailing Bengaluru (23.55 hours).
+## Step 3: Q02 – Plan Summary
 
-### 7. Statistical Power & Error Rates
-| True Mean (Hours) | Sample Size ($n$) | Rejection Rate |
-| :--- | :--- | :--- |
-| 24 (Null) | 40 | 6.85% (Type I error) |
-| 24 (Null) | 160 | 5.55% (Type I error) |
-| 28 (Alternative) | 40 | 26.00% (Power) |
-| 28 (Alternative) | 160 | **89.15% (Power)** |
+Query name: `q02_plan_summary`
 
-**Takeaway:** Increasing sample size from $n = 40$ to $n = 160$ boosts statistical power from 26.00% to 89.15%, ensuring operational shifts of 4+ hours are reliably detected while maintaining a ~5% false-positive rate.
+Calculated plan-level customer statistics, including:
+
+- Number of subscribers per plan.
+- Average monthly charges.
+- Customer churn percentage.
+
+Used:
+
+- `INNER JOIN`
+- `GROUP BY`
+- `COUNT()`
+- `AVG()`
+- `SUM()`
+
+## Step 4: Q03 – Include All Plans
+
+Query name: `q03_plan_leftjoin`
+
+Retrieved all available plans, including plans with no matching subscribers.
+
+Used:
+
+- `LEFT JOIN`
+- `COUNT()`
+- `GROUP BY`
+
+## Step 5: Q04 – Identify Idle Agents
+
+Query name: `q04_idle_agents`
+
+Identified agents who have not handled any customer support tickets.
+
+Used:
+
+- `LEFT JOIN`
+- `IS NULL`
+
+## Step 6: Q05 – SQL Set Operations
+
+Query name: `q05_set_operations`
+
+Compared subscribers associated with billing and router support tickets.
+
+Used:
+
+- `UNION ALL`
+- `UNION`
+- `INTERSECT`
+- `EXCEPT`
+- Common Table Expressions (CTEs)
+
+Calculated the number of subscribers in each set operation.
+
+## Step 7: Q06 – Slow Billing Ticket Resolution
+
+Query name: `q06_slow_billing_subscribers`
+
+Identified the five subscribers with the highest average resolution times for closed billing tickets, where their averages exceeded the overall average.
+
+Used:
+
+- Common Table Expressions (CTEs).
+- `AVG()`
+- `COUNT()`
+- Subqueries.
+- `ORDER BY`
+- `LIMIT`
+
+## Step 8: Q07 – Top Subscribers by City
+
+Query name: `q07_top_per_city`
+
+Identified the top three subscribers in each city based on monthly charges.
+
+Calculated city-level average monthly charges.
+
+Used:
+
+- `ROW_NUMBER()`
+- `RANK()`
+- `DENSE_RANK()`
+- Window functions.
+- `PARTITION BY`
+
+## Step 9: Q08 – Monthly Usage Trend
+
+Query name: `q08_usage_trend`
+
+Compared October data usage with September usage for every subscriber.
+
+Calculated:
+
+- October usage.
+- September usage.
+- Percentage change in usage.
+- Three-month moving average.
+
+Used:
+
+- `LAG()`
+- `AVG() OVER()`
+- Window functions.
+- `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW`
+
+## Step 10: Q09 – Subscriber Feature Dataset
+
+Query name: `q09_features`
+
+Combined subscriber, plan, support ticket, and monthly usage information into a single subscriber-level dataset.
+
+The query includes:
+
+- Subscriber details.
+- Plan line and contract information.
+- Monthly charges and support calls.
+- Ticket counts.
+- Average ticket resolution time.
+- High-priority ticket counts.
+- Monthly usage trends.
+- Cancellation and churn information.
+
+Used:
+
+- Common Table Expressions (CTEs).
+- `INNER JOIN`
+- `LEFT JOIN`
+- Window functions.
+- `LAG()`
+- Moving averages.
+- Aggregate functions.
+
+The intended output is:
+
+`outputs/subscriber_features.csv`
 
 ---
 
-## Executive Summary & Recommendations
-The statistical evaluation of 3,492 closed tickets shows that Airtel’s average resolution time (**26.07 hours**) significantly exceeds the **24-hour** service benchmark. Performance varies meaningfully across locations—with **Hyderabad (30.12 hours)** experiencing the sharpest delays—and support channel usage shifts significantly by city, whereas weekday versus weekend performance remains consistent. 
+# Technologies Used
 
-*Note: These results establish statistically significant associations rather than direct causal proof. To improve retention and SLA compliance, Airtel should audit regional bottlenecks in Hyderabad, investigate extreme tail-latency tickets, align staffing with city-specific channel preferences, and standardize on stratified sampling for ongoing quality monitoring.*
+- Python
+- Pandas
+- SQLite
+- SQL
+- CSV
+- Visual Studio Code
+
+# Project Outputs
+
+The project generates the following outputs:
+
+| Output file | Description |
+|---|---|
+| `outputs/db_counts.csv` | Database table row counts |
+| `outputs/constraint_tests.csv` | Database constraint test results |
+| `outputs/q01_unpaged_rows.txt` | Q01 result count without pagination |
+| `outputs/subscriber_features.csv` | Subscriber-level feature dataset |
+| `outputs/sql_pandas_reconciliation.csv` | SQL and Pandas reconciliation |
+| `outputs/engine_comparison.csv` | Query execution time comparison |
+
+# Project Status
+
+### Completed or drafted
+
+- Data ingestion workflow.
+- Data cleaning workflow.
+- SQLite database creation.
+- Database row-count verification.
+- Initial constraint testing.
+- Nine named SQL queries drafted in `queries.sql`.
+
+### Remaining verification and tasks
+
+- Complete the country default constraint test.
+- Execute and validate all nine SQL queries.
+- Generate the Q01 unpaged row count.
+- Export the Q09 subscriber feature dataset.
+- Reconcile selected SQL results against Pandas.
+- Reconcile Q07 using DuckDB.
+- Compare query execution times across SQLite, Pandas, and DuckDB.
+- Verify all final output files against the assignment acceptance criteria.
+
+---
+
+## Conclusion
+
+This project establishes a data preparation and analytical workflow for Airtel customer retention. It combines Python-based data processing with relational database design and SQL analytics to prepare customer-level information for further retention analysis.
